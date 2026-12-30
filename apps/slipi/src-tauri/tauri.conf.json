@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SLIPI CONTROL",
+  "identifier": "com.slipi.control",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "SLIPI CONTROL",
+        "width": 1020,
+        "height": 680,
+        "minWidth": 680,
+        "minHeight": 480,
+        "resizable": true,
+        "maximizable": true,
+        "decorations": false,
+        "shadow": true,
+        "center": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": [
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU5MUYxQTdCRkJGQjI2MjgKUldRb0p2djdleG9mNldGazQyZ3A4S3lkSlJEazIxZFJJT2xycUJ2WW1nV2ZibnNua1pkTmdua1EK",
+      "endpoints": [
+        "https://github.com/sliplim/SLIPI_CONTROL-FULL/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
+

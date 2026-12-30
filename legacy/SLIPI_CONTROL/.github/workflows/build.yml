@@ -1,0 +1,25 @@
+name: build
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish SlipiControl.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PlatformTarget=x64 -p:Version=0.2.${{ github.run_number }} -o publish
+      - run: choco install innosetup -y --no-progress
+      - run: |
+          $iscc = (Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1).FullName
+          & $iscc "/DAppVersion=0.2.${{ github.run_number }}" installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SLIPI_CONTROL
+          path: Output/SLIPI_CONTROL_Setup.exe
+      - if: github.ref == 'refs/heads/main'
+        run: gh release create "v0.2.${{ github.run_number }}" Output/SLIPI_CONTROL_Setup.exe --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,86 @@
+const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
+  <assemblyIdentity
+    type="win32"
+    name="NobodyNot543.Norbanner"
+    version="1.0.0.0"
+    processorArchitecture="*"
+  />
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and Windows 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <asmv3:application>
+    <asmv3:windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </asmv3:windowsSettings>
+  </asmv3:application>
+</assembly>
+"#;
+
+/// Puts Visual C++'s runtime inside the program: Windows does not come with
+/// `VCRUNTIME140.dll`, and without it the program does not open. The
+/// universal C runtime stays outside; every Windows 10 and 11 has it.
+fn static_vcruntime() {
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return;
+    }
+    for library in [
+        "libvcruntimed.lib",
+        "vcruntime.lib",
+        "vcruntimed.lib",
+        "libcmtd.lib",
+        "msvcrt.lib",
+        "msvcrtd.lib",
+        "libucrt.lib",
+        "libucrtd.lib",
+    ] {
+        println!("cargo:rustc-link-arg-bins=/NODEFAULTLIB:{library}");
+    }
+    for library in ["libcmt.lib", "libvcruntime.lib", "ucrt.lib"] {
+        println!("cargo:rustc-link-arg-bins=/DEFAULTLIB:{library}");
+    }
+}
+
+fn main() {
+    static_vcruntime();
+    println!("cargo:rerun-if-changed=../../assets/brand/norbanner.ico");
+    println!("cargo:rerun-if-changed=build.rs");
+    let mut resources = winresource::WindowsResource::new();
+    resources.set_icon("../../assets/brand/norbanner.ico");
+    // Code signing checks that every signed file names the same product.
+    resources.set("ProductName", "Norbanner");
+    resources.set("FileDescription", "Norbanner shell");
+    // Ensure Microsoft.Windows.Common-Controls 6.0.0.0 is declared so shell
+    // extensions (like utshellext.dll) find modern exports like LoadIconWithScaleDown
+    // (ordinal 381) instead of failing on comctl32 v5 (issue #23).
+    resources.set_manifest(MANIFEST);
+    if let Err(error) = resources.compile() {
+        // The icon and manifest are cosmetic during non-Windows builds or missing rc:
+        // a missing resource compiler must not block the build.
+        println!("cargo:warning=no se pudieron incrustar los recursos: {error}");
+    }
+}

@@ -1,0 +1,86 @@
+name: SLIPI CONTROL Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        run: npm install --global pnpm@10.34.10
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        working-directory: apps/slipi
+        run: pnpm install --frozen-lockfile
+
+      - name: Check release version
+        shell: pwsh
+        run: |
+          $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v')
+          $appVersion = (Get-Content apps/slipi/package.json -Raw | ConvertFrom-Json).version
+          $workspaceVersion = (Get-Content Cargo.toml -Raw | Select-String -Pattern '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($tagVersion -ne $appVersion -or $tagVersion -ne $workspaceVersion) {
+            throw "Tag v$tagVersion must match app and Rust workspace version $appVersion / $workspaceVersion."
+          }
+
+      - name: Build signed NSIS installer
+        working-directory: apps/slipi
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Add the TAURI_SIGNING_PRIVATE_KEY GitHub Actions secret before publishing.' }
+          pnpm tauri build --bundles nsis --config src-tauri/tauri.bundle.conf.json
+          if ($LASTEXITCODE) { throw 'Tauri installer build failed.' }
+        shell: pwsh
+
+      - name: Prepare updater manifest and release assets
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/slipi/package.json -Raw | ConvertFrom-Json).version
+          $source = Get-ChildItem target/release/bundle/nsis -Filter '*setup.exe' | Select-Object -First 1
+          if (-not $source) { throw 'Tauri did not produce an NSIS setup executable.' }
+          $signatureFile = "$($source.FullName).sig"
+          if (-not (Test-Path $signatureFile)) { throw 'The signed updater artifact (.sig) is missing.' }
+          $signature = (Get-Content $signatureFile -Raw).Trim()
+          $releaseDir = Join-Path $PWD 'release-assets'
+          New-Item -ItemType Directory -Force $releaseDir | Out-Null
+          $assetName = 'SLIPI_CONTROL_x64-setup.exe'
+          Copy-Item $source.FullName (Join-Path $releaseDir $assetName) -Force
+          $repo = 'https://github.com/' + $env:GITHUB_REPOSITORY
+          $manifest = [ordered]@{
+            version = $version
+            notes = "$repo/releases/tag/$env:GITHUB_REF_NAME"
+            pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = [ordered]@{
+              'windows-x86_64' = [ordered]@{
+                signature = $signature
+                url = "$repo/releases/download/$env:GITHUB_REF_NAME/$assetName"
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM (Join-Path $releaseDir 'latest.json')
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release-assets).FullName `
+            --latest --title "SLIPI CONTROL $env:GITHUB_REF_NAME" `
+            --notes "SLIPI CONTROL Windows x64 release. In-app updates use the signed installer and latest.json."

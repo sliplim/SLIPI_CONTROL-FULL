@@ -1,4 +1,4 @@
-name: SLIPI CONTROL Rust Build
+name: SLIPI CONTROL Windows Installer
 
 on:
   push:
@@ -29,18 +29,20 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      - name: Build SLIPI CONTROL executable
-        run: cargo build --locked --release -p slipi-control
+      - name: Build SLIPI CONTROL installer
+        working-directory: apps/slipi
+        run: pnpm tauri build --bundles nsis --config src-tauri/tauri.bundle.ci.conf.json
 
-      - name: Package portable executable
+      - name: Prepare installer artifact
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path output | Out-Null
-          Copy-Item target/release/slipi-control.exe output/SLIPI_CONTROL.exe
-          Compress-Archive -Path output/SLIPI_CONTROL.exe -DestinationPath output/SLIPI_CONTROL_x64.zip -Force
+          $installer = Get-ChildItem target/release/bundle/nsis -Filter '*setup.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'Tauri did not produce the NSIS installer.' }
+          Copy-Item $installer.FullName output/SLIPI_CONTROL_x64-setup.exe -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SLIPI_CONTROL_x64
-          path: output/SLIPI_CONTROL_x64.zip
+          name: SLIPI_CONTROL_Installer_x64
+          path: output/SLIPI_CONTROL_x64-setup.exe
           if-no-files-found: error

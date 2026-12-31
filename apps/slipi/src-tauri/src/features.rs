@@ -7,6 +7,7 @@
 
 use std::{
     collections::VecDeque,
+    ffi::OsStr,
     fs,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
@@ -18,6 +19,17 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+fn hidden_command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 
 use base64::Engine;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -153,7 +165,7 @@ impl Drop for GameRuntime {
                 .as_ref()
                 .and_then(|item| item.previous_power.as_ref())
             {
-                let _ = Command::new("powercfg.exe")
+                let _ = hidden_command("powercfg.exe")
                     .args(["/setactive", plan])
                     .status();
             }
@@ -423,7 +435,7 @@ pub fn games_delete(app: AppHandle, game: String) -> Result<Vec<GameProfile>, St
 
 #[tauri::command]
 pub fn games_running() -> Result<Vec<String>, String> {
-    let output = Command::new("tasklist.exe")
+    let output = hidden_command("tasklist.exe")
         .args(["/FO", "CSV", "/NH"])
         .output()
         .map_err(|e| format!("Could not query running processes: {e}"))?;
@@ -496,7 +508,7 @@ pub async fn games_auto_tick(
             let _ = clips_replay_stop(replay_state.clone());
         }
         if let Some(plan) = active.previous_power {
-            let _ = Command::new("powercfg.exe")
+            let _ = hidden_command("powercfg.exe")
                 .args(["/setactive", &plan])
                 .status();
         }
@@ -538,7 +550,7 @@ pub async fn games_auto_tick(
             false
         };
         let previous_power = if profile.performance {
-            let output = Command::new("powercfg.exe")
+            let output = hidden_command("powercfg.exe")
                 .arg("/getactivescheme")
                 .output()
                 .ok();
@@ -550,7 +562,7 @@ pub async fn games_auto_tick(
                     })
                     .map(str::to_owned)
             });
-            let _ = Command::new("powercfg.exe")
+            let _ = hidden_command("powercfg.exe")
                 .args(["/setactive", "SCHEME_MIN"])
                 .status();
             current
@@ -987,7 +999,7 @@ pub fn clips_folder_set(app: AppHandle, path: String) -> Result<String, String> 
 }
 
 fn dshow_audio_devices(app: &AppHandle) -> Result<Vec<String>, String> {
-    let output = Command::new(ffmpeg_path(app)?)
+    let output = hidden_command(ffmpeg_path(app)?)
         .args([
             "-hide_banner",
             "-list_devices",
@@ -1126,7 +1138,7 @@ fn ffmpeg_path(app: &AppHandle) -> Result<PathBuf, String> {
             return Ok(legacy);
         }
     }
-    let output = Command::new("where.exe")
+    let output = hidden_command("where.exe")
         .arg("ffmpeg.exe")
         .output()
         .map_err(|_| "FFmpeg is missing. Install FFmpeg and add ffmpeg.exe to PATH, or place it beside SLIPI CONTROL.".to_string())?;
@@ -1172,7 +1184,7 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
     let unpacked_path = root.join(format!("ffmpeg-{id}.download.exe"));
     let final_path = root.join("ffmpeg.exe");
     let result = (|| {
-        let metadata = Command::new("curl.exe")
+        let metadata = hidden_command("curl.exe")
             .args([
                 "--fail", "--silent", "--show-error", "--location", "--max-time", "45",
                 "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest",
@@ -1189,7 +1201,7 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
             .into_iter()
             .find(|asset| asset.name == "ffmpeg-master-latest-win64-gpl.zip")
             .ok_or("The latest FFmpeg release does not contain its Windows x64 build")?;
-        let download = Command::new("curl.exe")
+        let download = hidden_command("curl.exe")
             .args(["--fail", "--location", "--retry", "3", "--connect-timeout", "30", "--output"])
             .arg(&archive_path)
             .arg(&asset.browser_download_url)
@@ -1199,7 +1211,7 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
             return Err("FFmpeg download failed. Check your internet connection and try again.".into());
         }
         if let Some(expected) = asset.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:")) {
-            let check = Command::new("certutil.exe")
+            let check = hidden_command("certutil.exe")
                 .args(["-hashfile"])
                 .arg(&archive_path)
                 .arg("SHA256")
@@ -1559,7 +1571,7 @@ fn capture_command(
     segment_slots: Option<&str>,
     segment_start: Option<&str>,
 ) -> Command {
-    let mut command = Command::new(ffmpeg);
+    let mut command = hidden_command(ffmpeg);
     command.args(["-y"]);
     let mut audio_count = 0usize;
     if loopback {
@@ -1765,7 +1777,7 @@ pub fn clips_replay_save(app: AppHandle, state: State<'_, ReplayState>) -> Resul
             .join("\n");
         fs::write(&list, lines).map_err(|e| e.to_string())?;
         let ffmpeg = ffmpeg_path(&app)?;
-        let concat = Command::new(&ffmpeg)
+        let concat = hidden_command(&ffmpeg)
             .args(["-y", "-f", "concat", "-safe", "0", "-i"])
             .arg(&list)
             .args(["-c", "copy"])
@@ -1779,7 +1791,7 @@ pub fn clips_replay_save(app: AppHandle, state: State<'_, ReplayState>) -> Resul
                 .collect());
         }
         let output = clip_dir(&app)?.join(format!("SLIPI_replay_{}.mp4", chrono_stamp()));
-        let export = Command::new(&ffmpeg)
+        let export = hidden_command(&ffmpeg)
             .args(["-y", "-sseof"])
             .arg(format!("-{}", replay.seconds))
             .arg("-i")
@@ -1884,7 +1896,7 @@ fn checked_clip_path(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
 #[tauri::command]
 pub fn clips_thumbnail(app: AppHandle, path: String) -> Result<Option<String>, String> {
     let candidate = checked_clip_path(&app, &path)?;
-    let output = Command::new(ffmpeg_path(&app)?)
+    let output = hidden_command(ffmpeg_path(&app)?)
         .args(["-hide_banner", "-loglevel", "error", "-ss", "1", "-i"])
         .arg(candidate)
         .args([
@@ -1912,7 +1924,7 @@ pub fn clips_thumbnail(app: AppHandle, path: String) -> Result<Option<String>, S
 #[tauri::command]
 pub fn clips_duration(app: AppHandle, path: String) -> Result<Option<u64>, String> {
     let candidate = checked_clip_path(&app, &path)?;
-    let output = Command::new(ffmpeg_path(&app)?)
+    let output = hidden_command(ffmpeg_path(&app)?)
         .args(["-hide_banner", "-i"])
         .arg(candidate)
         .args(["-f", "null", "-"])
@@ -2037,7 +2049,7 @@ fn start_fps(state: &FpsRuntime) -> Result<(), String> {
     }
     slot.take();
     let tool = presentmon_path()?;
-    let mut child = Command::new(tool)
+    let mut child = hidden_command(tool)
         .args([
             "--output_stdout",
             "--stop_existing_session",
@@ -2099,7 +2111,7 @@ fn start_fps(state: &FpsRuntime) -> Result<(), String> {
 }
 
 fn tasklist_processes() -> Result<Vec<(String, u32)>, String> {
-    let output = Command::new("tasklist.exe")
+    let output = hidden_command("tasklist.exe")
         .args(["/FO", "CSV", "/NH"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -2231,7 +2243,7 @@ pub struct FpsWidgetStats {
 
 #[tauri::command]
 pub fn fps_widget_stats() -> FpsWidgetStats {
-    let gpu_percent = Command::new("nvidia-smi.exe")
+    let gpu_percent = hidden_command("nvidia-smi.exe")
         .args([
             "--query-gpu=utilization.gpu",
             "--format=csv,noheader,nounits",
@@ -2245,7 +2257,7 @@ pub fn fps_widget_stats() -> FpsWidgetStats {
                 .next()
                 .and_then(|line| line.trim().parse::<u32>().ok())
         });
-    let ping_ms = Command::new("ping.exe")
+    let ping_ms = hidden_command("ping.exe")
         .args(["-n", "1", "-w", "700", "1.1.1.1"])
         .output()
         .ok()

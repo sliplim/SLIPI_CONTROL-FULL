@@ -33,7 +33,9 @@ fn hidden_command(program: impl AsRef<OsStr>) -> Command {
 
 use base64::Engine;
 use serde::{Deserialize, Deserializer, Serialize};
-use tauri::{AppHandle, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder,
+};
 use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
 
 struct ComMta;
@@ -498,7 +500,7 @@ pub async fn games_auto_tick(
 
     if let Some(active) = previous {
         if active.owns_overlay {
-            crosshair_overlay_set(app.clone(), false).await?;
+            crosshair_overlay_set(app.clone(), false, None).await?;
         }
         if active.owns_widget {
             let _ = fps_overlay_set(app.clone(), fps_state.clone(), false);
@@ -515,10 +517,9 @@ pub async fn games_auto_tick(
 
     let mut next_active = None;
     if let Some(profile) = &next {
-        let owns_overlay =
-            profile.crosshair && app.get_webview_window("crosshair-overlay").is_none();
+        let owns_overlay = profile.crosshair && !crosshair_overlay_is_enabled(app.clone());
         if owns_overlay {
-            crosshair_overlay_set(app.clone(), true).await?;
+            crosshair_overlay_set(app.clone(), true, None).await?;
         }
         let owns_widget = if profile.widget && app.get_webview_window("fps-overlay").is_none() {
             fps_overlay_set(app.clone(), fps_state.clone(), true).is_ok()
@@ -874,43 +875,75 @@ pub fn crosshairs_delete(app: AppHandle, id: String) -> Result<Vec<CrosshairDesi
 }
 
 #[tauri::command]
-pub async fn crosshair_overlay_set(app: AppHandle, enabled: bool) -> Result<(), String> {
-    if !enabled {
-        if let Some(window) = app.get_webview_window("crosshair-overlay") {
-            window.close().map_err(|e| e.to_string())?;
+pub async fn crosshair_overlay_set(
+    app: AppHandle,
+    enabled: bool,
+    design: Option<CrosshairDesign>,
+) -> Result<(), String> {
+    if let Some(design) = design {
+        app.emit("crosshair-design-changed", design)
+            .map_err(|error| error.to_string())?;
+    }
+    if let Some(window) = app.get_webview_window("crosshair-overlay") {
+        if enabled {
+            window.show().map_err(|e| e.to_string())?;
+            window.set_always_on_top(true).map_err(|e| e.to_string())?;
+        } else {
+            // Keep the WebView alive. Destroying and recreating a transparent
+            // WebView2 window on every toggle can leave WebView2 in an invalid
+            // state on Windows (HRESULT 0x8007139F).
+            window.hide().map_err(|e| e.to_string())?;
         }
         return Ok(());
     }
-    if let Some(window) = app.get_webview_window("crosshair-overlay") {
-        window.show().map_err(|e| e.to_string())?;
+    if !enabled {
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(
-        &app,
-        "crosshair-overlay",
-        WebviewUrl::App("index.html?overlay=1".into()),
-    )
-    .title("SLIPI CONTROL Crosshair")
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .focused(false)
-    .resizable(false)
-    .fullscreen(true)
-    .visible(true)
-    .build()
-    .map_err(|e| e.to_string())?;
-    window
-        .set_ignore_cursor_events(true)
-        .map_err(|e| e.to_string())?;
-    Ok(())
+
+    // Windows WebView2 windows must be created on the UI thread. Commands can
+    // run on Tauri's async worker pool, which otherwise produces 0x8007139F.
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let app_for_ui = app.clone();
+    app.run_on_main_thread(move || {
+        let result = if let Some(window) = app_for_ui.get_webview_window("crosshair-overlay") {
+            window.show().map_err(|error| error.to_string())
+        } else {
+            WebviewWindowBuilder::new(
+                &app_for_ui,
+                "crosshair-overlay",
+                WebviewUrl::App("index.html?overlay=1".into()),
+            )
+            .title("SLIPI CONTROL Crosshair")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .resizable(false)
+            .fullscreen(true)
+            .visible(true)
+            .build()
+            .map_err(|error| error.to_string())
+            .and_then(|window| {
+                window
+                    .set_ignore_cursor_events(true)
+                    .map_err(|error| error.to_string())
+            })
+        };
+        let _ = sender.send(result);
+    })
+    .map_err(|error| error.to_string())?;
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|error| format!("Crosshair overlay window did not finish starting: {error}"))?
 }
 
 #[tauri::command]
 pub fn crosshair_overlay_is_enabled(app: AppHandle) -> bool {
-    app.get_webview_window("crosshair-overlay").is_some()
+    app.get_webview_window("crosshair-overlay")
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false)
 }
 
 fn clip_dir(app: &AppHandle) -> Result<PathBuf, String> {

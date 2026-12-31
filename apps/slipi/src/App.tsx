@@ -257,8 +257,6 @@ function ClipMedia({ clip }: { clip: ClipItem }) {
   const [thumbnail, setThumbnail] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   useEffect(() => {
-    let live = true;
-    let unlisten: (() => void) | undefined;
     if (!node) return;
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
@@ -319,6 +317,8 @@ function CrosshairOverlayPage() {
     try { return JSON.parse(localStorage.getItem("slipi.activeCrosshair") || "null") as CrosshairDesign | null; } catch { return null; }
   });
   useEffect(() => {
+    let live = true;
+    let unlisten: (() => void) | undefined;
     const previousHtml = document.documentElement.style.background;
     const previousBody = document.body.style.background;
     const root = document.getElementById("root");

@@ -93,10 +93,10 @@ impl Drop for CaptureSession {
 }
 
 #[derive(Default)]
-pub struct RecorderState(pub Mutex<Option<CaptureSession>>);
+pub struct RecorderState(Mutex<Option<CaptureSession>>);
 
 #[derive(Default)]
-pub struct ReplayState(pub Mutex<Option<ReplaySession>>);
+pub struct ReplayState(Mutex<Option<ReplaySession>>);
 
 struct ReplaySession {
     capture: CaptureSession,
@@ -108,26 +108,26 @@ struct ReplaySession {
 
 impl Drop for ReplayState {
     fn drop(&mut self) {
-        if let Ok(active) = self.0.get_mut() {
-            if let Some(mut replay) = active.take() {
-                let _ = replay.capture.stop();
-            }
+        if let Ok(active) = self.0.get_mut()
+            && let Some(mut replay) = active.take()
+        {
+            let _ = replay.capture.stop();
         }
     }
 }
 
 impl Drop for RecorderState {
     fn drop(&mut self) {
-        if let Ok(active) = self.0.get_mut() {
-            if let Some(mut capture) = active.take() {
-                let _ = capture.stop();
-            }
+        if let Ok(active) = self.0.get_mut()
+            && let Some(mut capture) = active.take()
+        {
+            let _ = capture.stop();
         }
     }
 }
 
 #[derive(Default)]
-pub struct GameRuntime(pub Mutex<Option<ActiveGame>>);
+pub struct GameRuntime(Mutex<Option<ActiveGame>>);
 
 #[derive(Default)]
 pub struct FpsRuntime {
@@ -149,26 +149,25 @@ pub struct FpsWidgetSettings {
 
 impl Drop for FpsRuntime {
     fn drop(&mut self) {
-        if let Ok(child) = self.child.get_mut() {
-            if let Some(mut process) = child.take() {
-                let _ = process.kill();
-                let _ = process.wait();
-            }
+        if let Ok(child) = self.child.get_mut()
+            && let Some(mut process) = child.take()
+        {
+            let _ = process.kill();
+            let _ = process.wait();
         }
     }
 }
 
 impl Drop for GameRuntime {
     fn drop(&mut self) {
-        if let Ok(active) = self.0.get_mut() {
-            if let Some(plan) = active
+        if let Ok(active) = self.0.get_mut()
+            && let Some(plan) = active
                 .as_ref()
                 .and_then(|item| item.previous_power.as_ref())
-            {
-                let _ = hidden_command("powercfg.exe")
-                    .args(["/setactive", plan])
-                    .status();
-            }
+        {
+            let _ = hidden_command("powercfg.exe")
+                .args(["/setactive", plan])
+                .status();
         }
     }
 }
@@ -981,7 +980,7 @@ pub fn clips_settings_save(app: AppHandle, settings: ClipSettings) -> Result<Cli
 }
 
 #[tauri::command]
-pub fn clips_folder_set(app: AppHandle, path: String) -> Result<String, String> {
+pub fn clips_folder_set(_app: AppHandle, path: String) -> Result<String, String> {
     let folder = PathBuf::from(path.trim());
     fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let folder = folder.canonicalize().map_err(|error| error.to_string())?;
@@ -1017,17 +1016,17 @@ fn dshow_audio_devices(app: &AppHandle) -> Result<Vec<String>, String> {
         .lines()
         .filter(|line| line.to_ascii_lowercase().contains("(audio)"))
     {
-        if let Some(start) = line.find('"') {
-            if let Some(end) = line[start + 1..].find('"') {
-                let name = line[start + 1..start + 1 + end].trim();
-                if !name.is_empty()
-                    && !name.starts_with("@device_")
-                    && !devices
-                        .iter()
-                        .any(|old: &String| old.eq_ignore_ascii_case(name))
-                {
-                    devices.push(name.to_owned());
-                }
+        if let Some(start) = line.find('"')
+            && let Some(end) = line[start + 1..].find('"')
+        {
+            let name = line[start + 1..start + 1 + end].trim();
+            if !name.is_empty()
+                && !name.starts_with("@device_")
+                && !devices
+                    .iter()
+                    .any(|old: &String| old.eq_ignore_ascii_case(name))
+            {
+                devices.push(name.to_owned());
             }
         }
     }
@@ -1086,15 +1085,15 @@ fn selected_audio_inputs(app: &AppHandle) -> Vec<String> {
     let settings = clips_audio_settings();
     let devices = dshow_audio_devices(app).unwrap_or_default();
     let find = |saved: &str, terms: &[&str]| -> Option<String> {
-        if !saved.trim().is_empty() {
-            if let Some(found) = devices.iter().find(|name| {
+        if !saved.trim().is_empty()
+            && let Some(found) = devices.iter().find(|name| {
                 name.eq_ignore_ascii_case(saved)
                     || name
                         .to_ascii_lowercase()
                         .contains(&saved.to_ascii_lowercase())
-            }) {
-                return Some(found.clone());
-            }
+            })
+        {
+            return Some(found.clone());
         }
         devices
             .iter()
@@ -1106,15 +1105,14 @@ fn selected_audio_inputs(app: &AppHandle) -> Vec<String> {
             .cloned()
     };
     let mut selected = Vec::new();
-    if settings.microphone_enabled {
-        if let Some(device) = find(
+    if settings.microphone_enabled
+        && let Some(device) = find(
             &settings.microphone_device,
             &["microphone", "mic array", "microphone array", "микрофон"],
-        ) {
-            if !selected.contains(&device) {
-                selected.push(device);
-            }
-        }
+        )
+        && !selected.contains(&device)
+    {
+        selected.push(device);
     }
     selected
 }
@@ -1186,13 +1184,21 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
     let result = (|| {
         let metadata = hidden_command("curl.exe")
             .args([
-                "--fail", "--silent", "--show-error", "--location", "--max-time", "45",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--max-time",
+                "45",
                 "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest",
             ])
             .output()
             .map_err(|error| format!("Windows curl.exe is unavailable: {error}"))?;
         if !metadata.status.success() {
-            return Err(format!("Could not read the FFmpeg release page: {}", String::from_utf8_lossy(&metadata.stderr).trim()));
+            return Err(format!(
+                "Could not read the FFmpeg release page: {}",
+                String::from_utf8_lossy(&metadata.stderr).trim()
+            ));
         }
         let release: FfmpegRelease = serde_json::from_slice(&metadata.stdout)
             .map_err(|error| format!("Could not read FFmpeg release metadata: {error}"))?;
@@ -1202,15 +1208,29 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
             .find(|asset| asset.name == "ffmpeg-master-latest-win64-gpl.zip")
             .ok_or("The latest FFmpeg release does not contain its Windows x64 build")?;
         let download = hidden_command("curl.exe")
-            .args(["--fail", "--location", "--retry", "3", "--connect-timeout", "30", "--output"])
+            .args([
+                "--fail",
+                "--location",
+                "--retry",
+                "3",
+                "--connect-timeout",
+                "30",
+                "--output",
+            ])
             .arg(&archive_path)
             .arg(&asset.browser_download_url)
             .status()
             .map_err(|error| format!("Could not start FFmpeg download: {error}"))?;
         if !download.success() {
-            return Err("FFmpeg download failed. Check your internet connection and try again.".into());
+            return Err(
+                "FFmpeg download failed. Check your internet connection and try again.".into(),
+            );
         }
-        if let Some(expected) = asset.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:")) {
+        if let Some(expected) = asset
+            .digest
+            .as_deref()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+        {
             let check = hidden_command("certutil.exe")
                 .args(["-hashfile"])
                 .arg(&archive_path)
@@ -1219,7 +1239,11 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
                 .map_err(|error| format!("Could not verify the FFmpeg download: {error}"))?;
             let actual = String::from_utf8_lossy(&check.stdout)
                 .lines()
-                .map(|line| line.chars().filter(|ch| ch.is_ascii_hexdigit()).collect::<String>())
+                .map(|line| {
+                    line.chars()
+                        .filter(|ch| ch.is_ascii_hexdigit())
+                        .collect::<String>()
+                })
                 .find(|line| line.len() == 64)
                 .ok_or("Windows could not read the FFmpeg download checksum")?;
             if !actual.eq_ignore_ascii_case(expected) {
@@ -1234,8 +1258,7 @@ fn download_ffmpeg(root: &Path) -> Result<PathBuf, String> {
             .filter_map(Result::ok)
             .find(|name| name.ends_with("/bin/ffmpeg.exe"))
             .map(|name| name.into_owned())
-            .ok_or("The FFmpeg archive does not contain bin/ffmpeg.exe")?
-            ;
+            .ok_or("The FFmpeg archive does not contain bin/ffmpeg.exe")?;
         let mut entry = archive
             .by_name(&entry_name)
             .map_err(|error| format!("Could not extract FFmpeg: {error}"))?;
@@ -1292,7 +1315,7 @@ pub fn clips_list(app: AppHandle) -> Result<Vec<ClipItem>, String> {
             modified_unix,
         });
     }
-    items.sort_by(|a, b| b.modified_unix.cmp(&a.modified_unix));
+    items.sort_by_key(|item| std::cmp::Reverse(item.modified_unix));
     Ok(items)
 }
 
@@ -1410,7 +1433,7 @@ fn start_replay_child(
     bitrate_mbps: u32,
 ) -> Result<CaptureSession, String> {
     let ffmpeg = ffmpeg_path(app)?;
-    let slots = ((seconds + 4) / 5 + 2).clamp(5, 62).to_string();
+    let slots = (seconds.div_ceil(5) + 2).clamp(5, 62).to_string();
     let start_number =
         replay_next_segment_number(directory, slots.parse().unwrap_or(8)).to_string();
     let file = directory.join("segment-%03d.mp4");
@@ -1428,6 +1451,7 @@ fn start_replay_child(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_capture(
     ffmpeg: PathBuf,
     audio_inputs: &[String],
@@ -1560,6 +1584,7 @@ fn wasapi_loopback_inner(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn capture_command(
     ffmpeg: PathBuf,
     audio_inputs: &[String],
@@ -1756,7 +1781,7 @@ pub fn clips_replay_save(app: AppHandle, state: State<'_, ReplayState>) -> Resul
                 .and_then(|meta| meta.modified())
                 .unwrap_or(UNIX_EPOCH)
         });
-        if segments.len() < ((replay.seconds + 4) / 5) as usize {
+        if segments.len() < replay.seconds.div_ceil(5) as usize {
             return Err(
                 "Replay buffer is still filling. Wait until it has captured the selected duration."
                     .into(),
@@ -1935,7 +1960,7 @@ pub fn clips_duration(app: AppHandle, path: String) -> Result<Option<u64>, Strin
         return Ok(None);
     };
     let value = text[start + 10..]
-        .split(|ch| ch == ',' || ch == '\r' || ch == '\n')
+        .split([',', '\r', '\n'])
         .next()
         .unwrap_or_default()
         .trim();
@@ -2082,25 +2107,22 @@ fn start_fps(state: &FpsRuntime) -> Result<(), String> {
                     cell.eq_ignore_ascii_case("MsBetweenPresents")
                         || cell.eq_ignore_ascii_case("FrameTime")
                 });
-            } else if let (Some(pi), Some(ti)) = (pid_column, time_column) {
-                if cells.len() > ti {
-                    if let (Ok(pid), Ok(ms)) = (cells[pi].parse::<u32>(), cells[ti].parse::<f64>())
-                    {
-                        if ms > 0.0 && ms < 10_000.0 {
-                            if let Ok(mut queue) = frames.lock() {
-                                queue.push_back((pid, ms, Instant::now()));
-                                while queue
-                                    .front()
-                                    .is_some_and(|(_, _, at)| at.elapsed().as_secs() > 5)
-                                {
-                                    queue.pop_front();
-                                }
-                                while queue.len() > 20_000 {
-                                    queue.pop_front();
-                                }
-                            }
-                        }
-                    }
+            } else if let (Some(pi), Some(ti)) = (pid_column, time_column)
+                && cells.len() > ti
+                && let (Ok(pid), Ok(ms)) = (cells[pi].parse::<u32>(), cells[ti].parse::<f64>())
+                && ms > 0.0
+                && ms < 10_000.0
+                && let Ok(mut queue) = frames.lock()
+            {
+                queue.push_back((pid, ms, Instant::now()));
+                while queue
+                    .front()
+                    .is_some_and(|(_, _, at)| at.elapsed().as_secs() > 5)
+                {
+                    queue.pop_front();
+                }
+                while queue.len() > 20_000 {
+                    queue.pop_front();
                 }
             }
             line.clear();
@@ -2184,11 +2206,11 @@ pub fn fps_overlay_set(
         if let Some(window) = app.get_webview_window("fps-overlay") {
             window.close().map_err(|e| e.to_string())?;
         }
-        if let Ok(mut child) = fps.child.lock() {
-            if let Some(mut process) = child.take() {
-                let _ = process.kill();
-                let _ = process.wait();
-            }
+        if let Ok(mut child) = fps.child.lock()
+            && let Some(mut process) = child.take()
+        {
+            let _ = process.kill();
+            let _ = process.wait();
         }
         if let Ok(mut frames) = fps.frames.lock() {
             frames.clear();

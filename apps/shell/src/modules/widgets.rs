@@ -4301,7 +4301,7 @@ fn backdrop_luma(ui: &Ui, bounds: Rect, r: Rect) -> Option<f32> {
             }
         }
     }
-    (n > 0.0).then(|| total / n)
+    (n > 0.0).then_some(total / n)
 }
 
 /// The palette a widget is drawn with: the theme's over its own card; on

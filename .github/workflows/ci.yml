@@ -25,9 +25,9 @@ jobs:
           version: 11
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: pnpm
-          cache-dependency-path: apps/settings/pnpm-lock.yaml
+          cache-dependency-path: apps/slipi/pnpm-lock.yaml
       - uses: Swatinem/rust-cache@v2
 
       - name: Check code-signing policy without network, credentials or trust changes
